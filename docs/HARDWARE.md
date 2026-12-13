@@ -5917,3 +5917,44 @@ saw both. Started during the boot animation, it didn't. Logs (`-from-shell`) in
   through `DC_LUT_30_COLOR` (0x6494) from index 0, as XAM writes its ramp.
 - **The user saw no static at either end,** and the shell came back as before: its start loads its own ramp.
   `xsdk_test` passed 706 checks with 0 failed after the change.
+
+## The picture off-centre at 480p (2026-12-13)
+
+On the devkit's HDMI output at 640x480 (`VdQueryVideoMode`: 640x480, progressive, 4:3, 60.000 Hz, standard 3; the TV
+reported a 640x480 signal) Silverdash360's picture sat to the left, its left edge cut and black down the right, about
+a tenth of the width; another time it hung on its splash. Logs in
+[results/2026-12-13-480p-window](../results/2026-12-13-480p-window/).
+
+- **The CRTC is plain VGA 640x480:** `D1CRTC_H_TOTAL` 0x31F (800 a line) and `D1CRTC_H_BLANK_START_END` 0x008F030F,
+  active from 143 to 783, 640; 0x6010 0x20C (525 lines) and 0x6014 0x00230203, active lines 35 to 515, 480. xsdk
+  never writes these, and they were the same in every run.
+- **Two registers xsdk didn't write held what the title or the system before had left:**
+  - `AVIVO_D1MODE_VIEWPORT_START` (0x6580): after a start at boot (`probe_scaler480.log`) the display was XAM's
+    1280x720 surface at 0x1FC59000 with the viewport at x 160, 960x720, scaled by 1.5 each way: the middle 960x720
+    of the frame filling 4:3. xsdk set the viewport's size, 1280x960, and kept the start, so the viewport began 160
+    pixels into the surface, 80 of the output's 640: the left edge cut and black past the surface's right
+    edge, the picture the user saw.
+  - 0x6044 and 0x6048, with 0x604C and 0x6050 (libxenon's `D1CRTC_MVP_*`, which it writes 0): after a start from the
+    shell (`probe_letterbox_read.log`) they held 60, 60, 0 and 0, where `VdGetCurrentDisplayInformation` gave a
+    window overscan of 0, 60, 0 and 60 and the kernel's 640x480 surface scaled to 640x360 (its scaler parameters 4
+    and 5; the vertical scale 0x01555560, 480 over 360). At 1080p all four read 0 with no overscan
+    (`results/2026-10-20-milestone-54/probe_letterbox_read.log`). So they place the output's window inside the
+    CRTC's active area; the kernel's scaler builder writes them ("The kernel's scaler packets name the registers but
+    carry zeros"). xsdk scaled 960 lines to the 480 of the output while the window took 360: the line counter stood at
+    60 when the first show's 50 ms wait ran out, no vblank followed, `xsdk_present_begin` timed out at frame 1
+    (`probe_letterbox_fill.log`), and with no line interrupt XAM and XBDM got no time ("XAM's time comes at a line of
+    the display"). Silverdash's hang on its splash after a start from the shell fits it.
+- **The scaler itself runs every size tried there** (`probe_scaler480.log`, with the window at 0 and the start
+  written): 1280x960, 1280x720, 960x720, 640x480, 1280x480 and 640x960 on the 2-tap filter, and 1280x960 with phases
+  of (taps + 1) / 2 alone, all 15 frames in 250 ms with the line counter passing the viewport's height.
+- **Now xsdk writes both with the scaler:** the viewport from the surface's top left and the window 0 all round, the
+  whole output (src/display.c, `plan_values`), and puts the old values back at close with the rest. On the same
+  output, started from the shell with the window at 60 and 60 (`cal_fixed.log`): the window read 0 and the start 0
+  once shown, the counter passed 960 14 ms after the first show, and 1,800 frames flipped on 1,800 vblanks with none
+  missed or late; after the title the window read 60 and 60 again. The user saw the calibration picture fill the
+  screen's width, with bars above and below as a 16:9 frame letterboxed on 4:3 has.
+- **The bars aren't quite even:** the frame starts at row 128 of the 960 (src/present.c), so 64 lines above it and
+  56 below at 480.
+- **The same holds for every scaled output** (progressive, from 480p to 1080p and the VGA modes): each opens through
+  `plan_values`, so none keeps a start or window a title before left. The kernel's mode (`XSDK_DISPLAY_KERNEL`, and
+  the interlaced outputs) still writes neither; it shows its front buffer at the viewport's size as it finds it.
