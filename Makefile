@@ -109,7 +109,7 @@ UNROLL_O2_FLAGS := -munroll-only-small-loops -fno-rename-registers
 UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_loops_unrolled.o
 
 .PHONY: all clean cmake_check cmake_check_break samples sample_breaks occlusion_tries tiles_probe loop_break_probes \
-	instancing_probes cpu_probes xam_probes hiz_pass_probes msaa_probes skin_probe drive_probes system_probes launch_probes 	store_probes
+	instancing_probes cpu_probes xam_probes hiz_pass_probes msaa_probes skin_probe drive_probes system_probes launch_probes 	store_probes end_box_probes
 # Keep the ELFs and objects that pattern rules build on the way to a .xex.
 .SECONDARY:
 # Milestone 77: the titles that load and check the exFAT module (docs/scope/77-exfat.md, step 3), and the formatter
@@ -252,6 +252,18 @@ $(BUILD)/probe_unroll.elf: $(BUILD)/tests/probe_unroll.o $(UNROLL_LOOPS_OBJECTS)
 
 $(BUILD)/probe_ui_starve.elf: $(BUILD)/tests/probe_ui_starve.o $(BUILD)/tests/bar_scene.o $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/probe_ui_starve.o $(BUILD)/tests/bar_scene.o $(LIBS)
+
+$(BUILD)/probe_end_box.elf: $(BUILD)/tests/probe_end_box.o $(BUILD)/tests/bar_scene.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/probe_end_box.o $(BUILD)/tests/bar_scene.o $(LIBS)
+
+# One title in a folder named after each variant (tests/probe_end_box.c); outside all.
+END_BOX_VARIANTS := swap_0 swap_100 swap_500 swap_open still_0 still_open raw_0 raw_open relaunch
+
+end_box_probes: $(END_BOX_VARIANTS:%=$(BUILD)/end_box/probe_end_box_%/default.xex)
+
+$(END_BOX_VARIANTS:%=$(BUILD)/end_box/probe_end_box_%/default.xex): $(BUILD)/probe_end_box.xex
+	@mkdir -p $(@D)
+	cp $< $@
 
 $(BUILD)/probe_fault.elf: $(PROBE_FAULT_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(PROBE_FAULT_OBJECTS) $(LIBS)

@@ -6336,3 +6336,26 @@ A title that sets the override itself, with options of its own (the HDMI timing 
 and the settings give. mode_check sets 1080i that way from 720p at 50 Hz, its options 0x10 then zeros, and the kernel
 reported 1080i at 59.94 Hz after the reset (`mode_check.log`, 12/12).
 
+## A message box as the title ends (probe ready, not run yet)
+
+A title that fails could say why in XAM's message box. `tests/probe_end_box.c` asks whether a box opened as the title
+ends stays up while the dashboard loads, so the title needn't wait for an answer. It hasn't run on a console yet.
+
+What's known so far speaks both ways. XAM draws its UI into the frames a title swaps, and a title that ended by itself
+with the Guide open hung, XAM waiting for a fence only another swap would write ("The Guide, milestone 37"); leaving
+through Xbox Home, still swapping, went cleanly. A notification queued as a title ends shows once it has ended.
+
+The title runs for 3 s, then ends from another thread than its frames', as a failing app mostly does, and opens the box
+in `xsdk_on_exit`'s routine. `make end_box_probes` writes `build/end_box/probe_end_box_<variant>/default.xex`, and the
+folder's name picks the variant:
+
+- **`swap_0`, `swap_100`, `swap_500`, `swap_open`:** frames go on until xsdk closes the display, 0, 100 or 500 ms after
+  the call, or 1 s after XAM says its UI opened.
+- **`still_0`, `still_open`:** no frames from before the call on, as when the thread that draws is the one that failed.
+- **`raw_0`, `raw_open`:** frames go on, and the routine calls `XamLoaderTerminateTitle` itself, with none of xsdk's
+  closes before it: whether a hang comes from the closes or from ending at all.
+- **`relaunch`:** no box as the title ends. It starts itself again (`xsdk_launch_at_exit`), and that run, its bar orange,
+  shows the box over its own frames, waits for the answer and ends. The log has the time from the one to the other.
+
+The box's overlapped, its button's result and its texts are in the title's memory, which is gone by the time a box that
+stayed up is answered, so pressing A is part of each run.
