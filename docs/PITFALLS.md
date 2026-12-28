@@ -119,6 +119,39 @@ where the evidence is; docs/HARDWARE.md is cited by section.
 - **Do:** nothing, built with xsdk's GCC, which keeps LR to 32-bit values; assembly mustn't park data in LR.
 - **Evidence:** "The console keeps only LR's low word across an interrupt".
 
+## 64-bit values tested by their low word
+
+- **Looks like:** a 64-bit value that isn't zero is taken for zero, where its low word is: `1.0`'s bits, or a size
+  that's a multiple of 4 GB. Titles run in 32-bit mode, where an instruction's record form (`mr.`, `or.`, `rldicl.`)
+  compares only the result's low word with zero, though the registers hold 64 bits. A value's sign goes wrong the
+  same way, taken from bit 31.
+- **Do:** nothing, built with xsdk's GCC since 2026-12-25: it tests a 64-bit value with `cmpdi`, which compares all of
+  it in either mode, and the Makefile refuses a toolchain that doesn't. Rebuild objects and libraries made with an
+  older one. Assembly mustn't use a record form on a 64-bit value.
+- **Evidence:** "Counted loops end in bdnz, milestone 52", for the mode; Xenia's record forms compare the low word too
+  (xenia:src/xenia/cpu/ppc/ppc_hir_builder.cc:391-393). GCC 15.3's own rule is that a record form compares a
+  pointer's size (gcc:config/rs6000/rs6000.md:512-514), which its pattern for `mr.` broke (gcc-xsdk.patch). The
+  toolchain before it, `~/xsdk-gcc-pre-dot`, built 9 such tests into libxsdk.a, and one of them could go wrong: the
+  exFAT driver would skip zeroing a gap of an exact multiple of 4 GB that a write past a file's end leaves
+  (src/exfat.c, `transfer`), read in the code, not seen happen. xsdk_test's "64-bit values" check fails built with it
+  and passes with this one, in Xenia; not yet run on the console.
+
+## Vector lanes sent through the stack
+
+- **Looks like:** vector code far slower than its instructions add up to. No path leads from Xenon's integer or float
+  registers to its vector registers but a store and a load of the same bytes, and such a load waits for the store.
+- **Do:** build with xsdk's GCC, which since 2026-12-25 keeps on the vector side what can stay there: `vec_splat` of any
+  type, `vec_splats` and `vec_insert` of a value in memory, and a lane stored to memory. The Makefile refuses a
+  toolchain that doesn't. What crosses still, once each: `vec_splats` and `vec_insert` of a value in a register,
+  `vec_extract` to one, a vector built from four floats, and `/` on vectors, which is four scalar divides. Convert and
+  divide whole vectors (`vec_ctf`, `vec_cts`, `vec_re` with a Newton step), and store all lanes before reading any.
+- **Evidence:** GCC 15.3 folds `vec_splat` to a vector built from one lane read four times
+  (gcc:config/rs6000/rs6000-builtin.cc, "Flavors of vec_splat"), and turns it back into `vspltw` only where no cast
+  hides the vector's type, so for `vector int` and not for `vector float`: it came out as `stvx`, `lwz`, `stw`, `lvewx`
+  and `vspltw`. A store and a load of the same word took 48 clocks on the console (docs/HARDWARE.md, "Byte-reversed
+  loads and stores cost what plain ones do"). The lanes were read in the compiler's output and checked in Xenia; the
+  gain isn't measured on the console.
+
 ## Stack overflows
 
 - **Looks like:** the console hangs and needs restarting; the log just stops.
