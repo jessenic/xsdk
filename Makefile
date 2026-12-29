@@ -118,7 +118,7 @@ UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_l
 EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_format
 DLL_TARGETS := dll_target dll_target_ordinals dll_plain
 
-all: $(BUILD)/m55_check.xex $(BUILD)/splash_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
+all: $(BUILD)/m55_check.xex $(BUILD)/splash_check.xex $(BUILD)/notify_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
 	$(BUILD)/guide_check.xex $(BUILD)/probe_live_mode.xex $(BUILD)/mode_check.xex $(BUILD)/ui_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(BUILD)/dll_check.xex $(DLL_TARGETS:%=$(BUILD)/%.xex) 	$(PROBES:%=$(BUILD)/%.xex) 	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
@@ -657,6 +657,10 @@ exfat_check: $(BUILD)/host/exfat_host
 # The splash's frames under XAM's notifications, held long enough to see and screenshot on the console.
 $(BUILD)/splash_check.elf: $(BUILD)/tests/splash_check.o $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/splash_check.o $(LIBS)
+
+# Where XAM's notifications show over the title's frames, by the overlay's registers.
+$(BUILD)/notify_check.elf: $(BUILD)/tests/notify_check.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/notify_check.o $(LIBS)
 
 # The same M55 checks without the GPU suite, for quick console and deliberate-break runs.
 M55_OBJECTS := $(addprefix $(BUILD)/tests/,m55_check.o test_pthread.o test_objects.o test_thread_control.o \
