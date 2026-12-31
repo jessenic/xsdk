@@ -321,6 +321,7 @@ enum {
 	// console refuses a second open the first one doesn't share (docs/HARDWARE.md, "The log, read while it's open").
 	FILE_SHARE_READ = 0x00000001,
 	FILE_SHARE_WRITE = 0x00000002,
+	FILE_SHARE_DELETE = 0x00000004,
 	FILE_OPEN = 1,
 	FILE_CREATE = 2,
 	FILE_OPEN_IF = 3,

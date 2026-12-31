@@ -34,12 +34,21 @@ work begins.
     the title scene");
   - `std::mutex` has no destructor when its type has a static initializer (libstdc++ bits/std_mutex.h), so each one
     ever locked leaks its 28-byte critical section when it goes.
-- **A folder removed while it's open.** `open` shares reading and writing but not deleting (src/file.c), and removing
-  or renaming opens sharing nothing (src/path.c), so the kernel refuses to delete a file or folder another handle holds
-  open, 0xC0000043. libstdc++'s `remove_all` deletes an emptied folder within another while its own handle on it is
-  still open (gcc:libstdc++-v3/src/c++17/fs_dir.cc:492-506), so it fails on any folder within a folder; a flat one
-  goes. POSIX allows both. The likely fix is opening with `FILE_SHARE_DELETE` and the other shares, as a POSIX title
-  expects, with `unlinkat` sharing all three.
+- **Files renamed and removed while open: run tests/rename_check.c on the console.** `open` now shares deleting too
+  (src/file.c), and renaming, removing and setting times open sharing all three (src/path.c), so that a title can move
+  its own files aside while it runs, its XEX among them, and libstdc++'s `remove_all` can delete a folder within a
+  folder while its own handle on it is open (gcc:libstdc++-v3/src/c++17/fs_dir.cc:492-506). Built, and no check
+  changed in Xenia, which ignores share access and renames nothing; not run on the console yet. Once it is: the
+  results into docs/HARDWARE.md, and what docs/GUIDE.md ("one that's open can't be removed or renamed"),
+  docs/PITFALLS.md ("Open files can't be removed or renamed") and tests/exfat_check.c ("rename over an open file")
+  say brought in line with them.
+- **A rename refused with 0xC0000022.** A title reported `rename("game:\\default.xex", "game:\\bak\\default.xex")`
+  refused by `NtSetInformationFile` with access denied on the retail console, the open having succeeded, where its own
+  call by device paths with the replace flag 0 and the source shared went through. Which of the three decides it
+  isn't known; tests/rename_check.c logs every combination's status at its end.
+- **`statvfs("/")`.** A rooted path with no drive resolves to the kernel's bare `\`, which doesn't open
+  (0xC0000024), so a caller asking for the free space of the root, as .NET's `DriveInfo` does, gets nothing. What `/`
+  should stand for there, the title's folder's volume perhaps, isn't decided.
 - **Small GPU allocations other than shaders.** `xsdk_gpu_alloc` rounds each one up to a 64 KiB large page (src/gpu.c,
   `allocate`). Shaders' microcode shares pages since milestone 25; the rest, three small ones in Dusklight's title
   scene (results/2026-10-12-gpu-allocations/), still take a page each.

@@ -248,6 +248,8 @@ static int stat_resolved(const char *resolved, struct stat *info)
 	return 0;
 }
 
+// Shares all three, as what it opens may be open elsewhere: a file renamed or removed while it's read, a folder
+// whose times are set while it's listed.
 static NTSTATUS open_resolved(
 	const char *resolved, uint32_t access, uint32_t disposition, uint32_t options, HANDLE *handle)
 {
@@ -255,8 +257,8 @@ static NTSTATUS open_resolved(
 	OBJECT_ATTRIBUTES attributes;
 	xsdk_path_attributes(resolved, &name, &attributes);
 	IO_STATUS_BLOCK io_status;
-	return NtCreateFile(handle, access | SYNCHRONIZE, &attributes, &io_status, NULL, FILE_ATTRIBUTE_NORMAL, 0,
-		disposition, options | FILE_SYNCHRONOUS_IO_NONALERT);
+	return NtCreateFile(handle, access | SYNCHRONIZE, &attributes, &io_status, NULL, FILE_ATTRIBUTE_NORMAL,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, disposition, options | FILE_SYNCHRONOUS_IO_NONALERT);
 }
 
 int stat(const char *path, struct stat *info)
@@ -527,7 +529,8 @@ static int open_volume(const char *call, const char *path, char resolved[XSDK_PA
 	xsdk_path_attributes(resolved, &name, &attributes);
 	IO_STATUS_BLOCK io_status;
 	const NTSTATUS status = NtCreateFile(handle, GENERIC_READ | SYNCHRONIZE, &attributes, &io_status, NULL,
-		FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT);
+		FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+		FILE_SYNCHRONOUS_IO_NONALERT);
 	return NT_SUCCESS(status) ? 0 : fail_with_status(call, resolved, status);
 }
 
