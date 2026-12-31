@@ -6506,3 +6506,37 @@ on the TV):
 - `save_scaler` (src/display.c) doesn't take a viewport larger than the surface it shows as the system's: it saves
   the surface's size, and the line at the same part of it. A title built before this fix still leaves the wrong
   state; the next title with the fix puts it right at its own close.
+
+## Resolves of heights off the 8-pixel grid (2026-12-31)
+
+A 1918x1036 video had coloured marks in its last lines. Its chroma planes, 518 rows, are drawn into an 8_8_8_8 target
+and resolved into R8 textures by vulkan4xenon.
+
+- **On the devkit** (`results/2026-12-31-resolve-rows/plane_rows_before.log`), R8 images copied whole that way and read
+  back, the resolve's rectangle and scissor ending at the image's height:
+
+  | Rows past a multiple of 8 | Sizes tried | Wrong texels |
+  |---|---|---|
+  | 0 | 960x512, 1920x800 | 0 |
+  | 1 | 960x513 | all of the last row |
+  | 2 | 960x514, 1920x1034 | all of the last 2 rows |
+  | 3 | 960x515 | 0 |
+  | 4 | 960x516, 1920x1036 | 0 |
+  | 5 | 960x517 | every other 8 columns of 4 rows, and all of the last row |
+  | 6 | 960x518, 1920x1030, 854x478, 640x270 | every other 8 columns of 4 rows, and all of the last 2 |
+  | 7 | 960x519 | 0 |
+
+  About half of the texels in the rows wrong throughout kept what they held before; in the rows of every other 8
+  columns nearly all held something else. Why the remainder decides it isn't known.
+- **With the rectangle, the scissor and the copy's height rounded up to 8 rows** every size came out right
+  (`plane_rows.log`). `resolve` does so for any area reaching the target's bottom. The rows stay within the target's
+  eDRAM, whose tiles are 16 samples high, and within a tiled texture's padding to 32 rows. A clear takes them too.
+- **Xenia** gave every texel right before the change too (`plane_rows_before_xenia.log`), so it can't show this.
+
+- **Only R8 is known to go wrong.** `tests/test_resolve_rect.c` tries every remainder at widths 204 and 960, into R8 and
+  R8G8B8A8, whole and from a rectangle at the bottom with a clear. Without the change (`xsdk_test_before.log`) R8 was
+  wrong at 1, 2, 5 and 6 rows past and R8G8B8A8 right at all, the rectangle and its clear too; other formats weren't
+  tried. With it (`xsdk_test.log`) all are right. xsdk_test passed 728 of 729 on the devkit, the one left the network
+  test's `net_host.txt`, and vulkan4xenon's suite 584 of 584.
+
+The `plane_rows` logs' failures of the shader cache come from the title they ran in, cut down to the upload tests.

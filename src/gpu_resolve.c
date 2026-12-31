@@ -328,13 +328,20 @@ static void resolve(uint32_t source, uint32_t target, uint32_t address, const Ar
 	uint32_t height, uint32_t pitch, uint32_t dest_info, uint32_t dest_bytes, const uint32_t clear[2])
 {
 	assert(width % 32 == 0);
-	const uint32_t vertices = xsdk_gpu_rectangle(area->x, area->y, area->width, area->height);
+	// An area reaching the bottom copies the whole of its last 8 rows, into the texture's padding as at its right edge:
+	// ending 1, 2, 5 or 6 rows into them it left wrong texels in R8 textures on the console (docs/HARDWARE.md, "Resolves
+	// of heights off the 8-pixel grid"). A target's eDRAM and a tiled texture hold those rows.
+	const uint32_t rows = (height + XSDK_RESOLVE_ALIGNMENT - 1) & ~(XSDK_RESOLVE_ALIGNMENT - 1u);
+	Area copied = *area;
+	if (area->y + area->height == height)
+		copied.height = rows - area->y;
+	const uint32_t vertices = xsdk_gpu_rectangle(copied.x, copied.y, copied.width, copied.height);
 	const uint32_t viewport[] = { 0x44000000, 0x44000000, 0xC3B40000, 0x43B40000, 0x3F800000, 0 };
 	// A depth resolve can't clear colour (xenia:src/xenia/gpu/xenos.h:925-931).
 	const uint32_t copy_clears = source == COPY_SOURCE_DEPTH ? clears & COPY_CONTROL_DEPTH_CLEAR : clears;
 	const uint32_t select = xsdk_gpu_copy_sample_select(source == COPY_SOURCE_DEPTH);
 	const uint32_t copy[] = { COPY_CONTROL_CONVERT | select << COPY_SAMPLE_SELECT_SHIFT | copy_clears | source, address,
-		pitch | height << 16, dest_info };
+		pitch | rows << 16, dest_info };
 	const uint32_t program[] = { PROGRAM_CNTL_RESOLVE, 0 };
 	const uint32_t indices[] = { 0xFFFF, 0, 0 };
 	const uint32_t clip[] = { CLIP_DISABLE, VTX_WINDOW_OFFSET_ENABLE, VTE_XY_Z_ALREADY_TRANSFORMED };
@@ -347,7 +354,7 @@ static void resolve(uint32_t source, uint32_t target, uint32_t address, const Ar
 	const uint32_t pass = clears_hiz ? xsdk_gpu_rectangle(0, 0, width, HIZ_PASS_ROWS) : 0;
 	uint32_t dwords[RESOLVE_MAX_DWORDS];
 	GpuPackets packets = { .dwords = dwords, .count = 0, .capacity = RESOLVE_MAX_DWORDS };
-	put_window(&packets, area);
+	put_window(&packets, &copied);
 	xsdk_gpu_put_coherency(&packets, COHER_VERTEX_CACHE, vertices, RECTANGLE_INVALIDATE_BYTES);
 	xsdk_gpu_put_surface(&packets, width, height, target);
 	gpu_put_register(&packets, RB_COLOR_MASK, 0xF);

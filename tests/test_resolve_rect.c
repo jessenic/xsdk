@@ -21,6 +21,11 @@
 // rectangles than xsdk keeps the vertices of (src/gpu.c, RECTANGLE_SLOTS) each resolve their own texels, and queuing
 // them doesn't wait out the GPU in sleeps: Dusklight's passes waited 10 ms a frame with 8 kept. And the rectangles
 // resolved into an R8 texture hold the quarters' red alone, as vulkan4xenon draws uploads of one-channel images.
+//
+// Then targets of every height from a multiple of 8 to 7 past it, at two widths, their last rows small cells of colours
+// of their own, resolved whole into R8 and R8G8B8A8, and a rectangle reaching the bottom with a clear. A video's planes
+// 1036 and 518 rows high had wrong texels in their last rows (docs/HARDWARE.md, "Resolves of heights off the 8-pixel
+// grid").
 
 enum {
 	// Off the 8-pixel grid both ways, as the edge rectangle needs; the pitch is 224.
@@ -45,6 +50,22 @@ enum {
 	CELLS_ACROSS = WIDTH / CELL,
 	// Queuing the cells: 1.6 ms on the console with 64 kept, 21 ms with 8.
 	CELLS_MOST_US = 10000,
+};
+
+// The targets of every height: cells 8 by 4 pixels over the last 16 rows of whole blocks and the rows past them.
+enum {
+	WIDEST = 960,
+	ROWS = 64,
+	REMAINDERS = 8,
+	MOST_HEIGHT = ROWS + REMAINDERS - 1,
+	CELL_ROWS = 4,
+	CELLS_TOP = ROWS - 16,
+	// The rectangle with a clear, inside the target's sides and reaching its bottom.
+	BOTTOM_X = 64,
+	BOTTOM_Y = ROWS - 8,
+	BOTTOM_WIDTH = 96,
+	SENTINEL_BYTE = 0xA5,
+	RGBA_BYTES = 4,
 };
 
 // The quarters meet off the grid, at 100 and 58, so a rectangle copied a cell out of place shows.
@@ -118,12 +139,13 @@ static float unorm(uint32_t value)
 }
 
 // The constant vertex shader places the unit square, edges half a pixel early, at the depth in c1.z, coloured by c2.
-static void draw_quad(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float depth, uint32_t argb)
+static void draw_quad_on(uint32_t target_width, uint32_t target_height, uint32_t x, uint32_t y, uint32_t width,
+	uint32_t height, float depth, uint32_t argb)
 {
-	const float left = (x - 0.5f) / (WIDTH / 2.0f) - 1.0f;
-	const float right = (x + width - 0.5f) / (WIDTH / 2.0f) - 1.0f;
-	const float top = 1.0f - (y - 0.5f) / (HEIGHT / 2.0f);
-	const float bottom = 1.0f - (y + height - 0.5f) / (HEIGHT / 2.0f);
+	const float left = (x - 0.5f) / (target_width / 2.0f) - 1.0f;
+	const float right = (x + width - 0.5f) / (target_width / 2.0f) - 1.0f;
+	const float top = 1.0f - (y - 0.5f) / (target_height / 2.0f);
+	const float bottom = 1.0f - (y + height - 0.5f) / (target_height / 2.0f);
 	const float vertex[3][4] = {
 		{ right - left, bottom - top, 1.0f, 1.0f },
 		{ left, top, depth, 0.0f },
@@ -131,6 +153,11 @@ static void draw_quad(uint32_t x, uint32_t y, uint32_t width, uint32_t height, f
 	};
 	xsdk_gpu_set_vertex_constants(0, &vertex[0][0], 3);
 	xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, QUAD_VERTICES);
+}
+
+static void draw_quad(uint32_t x, uint32_t y, uint32_t width, uint32_t height, float depth, uint32_t argb)
+{
+	draw_quad_on(WIDTH, HEIGHT, x, y, width, height, depth, argb);
 }
 
 static bool make_texture(XsdkTexture *texture)
@@ -351,6 +378,143 @@ static void check_r8(const Scene *scene, XsdkTexture *texture)
 		done && wrong == 0);
 }
 
+typedef enum {
+	WHOLE_R8,
+	WHOLE_RGBA,
+	BOTTOM_RGBA,
+	AFTER_CLEAR,
+	KINDS,
+} Kind;
+
+static const char *const kind_names[KINDS] = { "whole into R8", "whole into R8G8B8A8", "a rectangle at the bottom",
+	"after the rectangle's clear" };
+
+static uint8_t height_rows[MOST_HEIGHT * WIDEST * RGBA_BYTES];
+
+static uint32_t kind_bytes(Kind kind)
+{
+	return kind == WHOLE_R8 ? 1 : RGBA_BYTES;
+}
+
+// A colour of its own for each cell near another, opaque; one colour above the cells.
+static uint32_t cell_argb(uint32_t x, uint32_t y)
+{
+	if (y < CELLS_TOP)
+		return BACKGROUND_ARGB;
+	const uint32_t across = x / CELL;
+	const uint32_t down = (y - CELLS_TOP) / CELL_ROWS;
+	return 0xFF000000 | ((across * 37 + down * 91 + 11) & 0xFF) << 16 | ((across * 2) & 0xFF) << 8 | (down * 40 + 20);
+}
+
+static bool in_bottom(uint32_t x, uint32_t y)
+{
+	return x >= BOTTOM_X && x < BOTTOM_X + BOTTOM_WIDTH && y >= BOTTOM_Y;
+}
+
+// Whether a texel holds what it should; the bytes a resolve shouldn't write, the sentinel's.
+static bool height_texel_right(Kind kind, uint32_t x, uint32_t y, const uint8_t *got)
+{
+	const uint32_t argb = kind == AFTER_CLEAR && in_bottom(x, y) ? EDGE_CLEAR_ARGB : cell_argb(x, y);
+	const uint8_t want[RGBA_BYTES] = { argb >> 16 & 0xFF, argb >> 8 & 0xFF, argb & 0xFF, argb >> 24 };
+	for (uint32_t c = 0; c < kind_bytes(kind); c++) {
+		const int expected = kind == BOTTOM_RGBA && !in_bottom(x, y) ? SENTINEL_BYTE : want[c];
+		const int tolerance = CHANNEL_TOLERANCE;
+		if (got[c] - expected > tolerance || expected - got[c] > tolerance)
+			return false;
+	}
+	return true;
+}
+
+static uint32_t wrong_at_height(Kind kind, const XsdkTexture *texture, uint32_t width, uint32_t height)
+{
+	const uint32_t row_bytes = width * kind_bytes(kind);
+	xsdk_texture_download_rows(texture, 0, 0, height, height_rows, row_bytes);
+	uint32_t wrong = 0;
+	uint32_t first_x = 0;
+	uint32_t first_y = 0;
+	for (uint32_t y = 0; y < height; y++) {
+		for (uint32_t x = 0; x < width; x++) {
+			if (height_texel_right(kind, x, y, height_rows + y * row_bytes + x * kind_bytes(kind)))
+				continue;
+			if (!wrong++) {
+				first_x = x;
+				first_y = y;
+			}
+		}
+	}
+	if (wrong)
+		xsdk_log_write("resolve rect: %ux%u, %u rows past a multiple of 8, %s: %u texels wrong, the first (%u, %u)",
+			(unsigned)width, (unsigned)height, (unsigned)(height % CELL), kind_names[kind], (unsigned)wrong,
+			(unsigned)first_x, (unsigned)first_y);
+	return wrong;
+}
+
+static void draw_cells(const Scene *scene, uint32_t width, uint32_t height)
+{
+	xsdk_gpu_set_target(width, height);
+	xsdk_gpu_set_shaders(scene->vertex, scene->pixel);
+	xsdk_gpu_set_vertices(0, scene->vertices, sizeof square);
+	draw_quad_on(width, height, 0, 0, width, CELLS_TOP, 0.0f, BACKGROUND_ARGB);
+	for (uint32_t y = CELLS_TOP; y < height; y += CELL_ROWS) {
+		const uint32_t rows = height - y < CELL_ROWS ? height - y : CELL_ROWS;
+		for (uint32_t x = 0; x < width; x += CELL)
+			draw_quad_on(width, height, x, y, width - x < CELL ? width - x : CELL, rows, 0.0f, cell_argb(x, y));
+	}
+}
+
+// One size: wrong[] gets each kind's wrong texels added, false if it couldn't be tried.
+static bool check_height(const Scene *scene, uint32_t width, uint32_t height, uint32_t wrong[KINDS])
+{
+	XsdkTexture textures[KINDS] = { { .texels = NULL } };
+	bool ok = true;
+	for (Kind k = WHOLE_R8; k < KINDS; k++) {
+		const uint32_t format = k == WHOLE_R8 ? XSDK_FORMAT_R8 : XSDK_FORMAT_R8G8B8A8;
+		ok = ok && NT_SUCCESS(xsdk_texture_create(&textures[k], format, width, height, 1, true));
+		if (!ok)
+			break;
+		memset(height_rows, SENTINEL_BYTE, sizeof height_rows);
+		xsdk_texture_upload(&textures[k], 0, height_rows, width * kind_bytes(k));
+		xsdk_gpu_invalidate(textures[k].address, textures[k].size_bytes);
+	}
+	if (ok) {
+		draw_cells(scene, width, height);
+		xsdk_gpu_set_resolve_clears(false, false);
+		xsdk_gpu_resolve_texture(&textures[WHOLE_R8], 0);
+		xsdk_gpu_resolve_texture(&textures[WHOLE_RGBA], 0);
+		xsdk_gpu_set_resolve_clears(true, false);
+		xsdk_gpu_resolve_texture_rect(
+			&textures[BOTTOM_RGBA], BOTTOM_X, BOTTOM_Y, BOTTOM_WIDTH, height - BOTTOM_Y, EDGE_CLEAR_ARGB);
+		xsdk_gpu_set_resolve_clears(false, false);
+		xsdk_gpu_resolve_texture(&textures[AFTER_CLEAR], 0);
+		xsdk_gpu_set_resolve_clears(true, true);
+		ok = landed();
+	}
+	for (Kind k = WHOLE_R8; ok && k < KINDS; k++)
+		wrong[k] += wrong_at_height(k, &textures[k], width, height);
+	for (Kind k = WHOLE_R8; k < KINDS; k++) {
+		if (textures[k].texels)
+			xsdk_texture_free(&textures[k]);
+	}
+	return ok;
+}
+
+static void check_heights(const Scene *scene)
+{
+	static const uint32_t widths[] = { WIDTH, WIDEST };
+	uint32_t wrong[KINDS] = { 0 };
+	bool ok = true;
+	for (uint32_t w = 0; w < sizeof widths / sizeof widths[0]; w++) {
+		for (uint32_t past = 0; past < REMAINDERS; past++)
+			ok = check_height(scene, widths[w], ROWS + past, wrong) && ok;
+	}
+	check("resolve rect: targets of every height past a multiple of 8 drawn and resolved", ok);
+	check("resolve rect: they resolve whole into R8, each texel right", ok && wrong[WHOLE_R8] == 0);
+	check("resolve rect: they resolve whole into R8G8B8A8, each texel right", ok && wrong[WHOLE_RGBA] == 0);
+	check("resolve rect: a rectangle reaching their bottom resolves its texels and no others",
+		ok && wrong[BOTTOM_RGBA] == 0);
+	check("resolve rect: its clear clears it alone", ok && wrong[AFTER_CLEAR] == 0);
+}
+
 static volatile uint32_t *upload(const void *data, uint32_t bytes)
 {
 	volatile uint32_t *const vertices = xsdk_gpu_alloc(bytes);
@@ -397,6 +561,7 @@ void test_resolve_rect(void)
 		check_depth(&scene);
 		check_cells(&scene);
 		check_r8(&scene, &r8);
+		check_heights(&scene);
 	}
 	if (r8.texels)
 		xsdk_texture_free(&r8);

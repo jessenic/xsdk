@@ -1,0 +1,57 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\XzhxK\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+vulkan4xenon test title
+open: NtCreateFile(game:\v4x_shader_cache\xsc-4d0cf6cf70641f46) failed: 0xC0000034
+shader cache: game:\v4x_shader_cache\xsc-4d0cf6cf70641f46
+PASS: shader cache: a folder for the layer's shaders, emptied of an earlier run's
+display: 1280x720 scaled to the 1920x1080 output
+splash: fading from the surface at 0x1FC59000
+PASS: setup: instance, device, command pool and fence made
+PASS: plane rows: the buffers made
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+display: the line counter reached 722 after 15881 us
+plane rows: 960x512, 0 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x513, 1 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x514, 2 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x515, 3 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x516, 4 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x517, 5 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x518, 6 rows past a multiple of 8: 0 texels wrong
+plane rows: 960x519, 7 rows past a multiple of 8: 0 texels wrong
+plane rows: 1920x800, 0 rows past a multiple of 8: 0 texels wrong
+plane rows: 1920x1036, 4 rows past a multiple of 8: 0 texels wrong
+plane rows: 1920x1034, 2 rows past a multiple of 8: 0 texels wrong
+plane rows: 1920x1030, 6 rows past a multiple of 8: 0 texels wrong
+plane rows: 854x478, 6 rows past a multiple of 8: 0 texels wrong
+plane rows: 640x270, 6 rows past a multiple of 8: 0 texels wrong
+PASS: plane rows: R8 planes of heights off the 8-pixel grid copied on the GPU hold every texel
+PASS: gpu uploads: the images and buffers made
+gpu uploads: the 512x512 copy from write-combined memory was done 2000 us after its submit
+PASS: gpu uploads: a 512x512 copy from write-combined memory is done within 5 ms of its submit
+PASS: gpu uploads: a 512x512 copy from write-combined memory holds every texel, bit for bit
+PASS: gpu uploads: a rectangle copied from rows longer than it holds its texels, the rest of the image what it held
+PASS: gpu uploads: a fill of the rows after their copy, in its command buffer, doesn't reach the image
+PASS: gpu uploads: a B8G8R8A8 image copied from write-combined memory holds every texel, bit for bit
+gpu uploads: the 854x480 R8 copy was done 1998 us after its submit
+PASS: gpu uploads: an 854x480 R8 copy from write-combined memory is done within 5 ms of its submit
+PASS: gpu uploads: an 854x480 R8 image copied from rows 1024 long holds every texel, bit for bit
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+open: NtCreateFile(game:\v4x_shader_cache\xsc-4d0cf6cf70641f46) failed: 0xC0000034
+shader cache: 0 compiled, 0 read, 0 files kept, 0 others
+FAIL: shader cache: each shader compiled here is kept in a file of its own, in the compiler's version's folder
+display: 1280x720 scaled to the 1920x1080 output
+splash: fading from the surface at 0x1FC59000
+display: Xbox 360 video output, 1280x720 at 60000 mHz
+PASS: shader cache: a second device and swapchain made
+vulkan4xenon: compiled SPIR-V F7C5845FB0756B82, 840 bytes, in 312 us
+vulkan4xenon: compiled SPIR-V 6CCE30CE458D7B89, 372 bytes, in 131 us
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+display: the line counter reached 722 after 15548 us
+triangle: the image on screen 0000000000000000 from the bundle's shaders, C28EA8898F514045 from those read back
+FAIL: triangle: shaders read back from the layer's cache, on a second device, draw the bundle's image
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+shader cache: the second device compiled 2 and read 0
+FAIL: shader cache: the second device reads the triangle's shaders back and compiles none
+tests: 13 passed, 3 failed
+exit: status 3
