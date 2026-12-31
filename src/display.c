@@ -605,7 +605,8 @@ enum {
 };
 
 // Writes the record alone: VdInitializeScaler would set the scaler too, and asserts a mode the kernel hasn't got once
-// the display's modes were read again. This one writes commands, which nothing runs, from a plan that holds nothing.
+// the display's modes were read again. This one writes commands, which nothing runs, from a plan that holds nothing;
+// it sets the system's line and the length of its slice besides.
 static bool write_record(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
 	uint32_t front_wh, uint32_t vertical_type, const D3DFILTER_PARAMETERS *vertical, uint32_t horizontal_type,
 	const D3DFILTER_PARAMETERS *horizontal)
@@ -617,8 +618,17 @@ static bool write_record(uint32_t source_xy, uint32_t source_wh, uint32_t output
 	if (source_wh >> 16 < KERNEL_SCALER_MIN_WIDTH || (source_wh & 0xFFFF) < KERNEL_SCALER_MIN_HEIGHT ||
 		!(output_wh >> 16) || !(output_wh & 0xFFFF))
 		return false;
-	return VdInitializeScalerCommandBuffer(source_xy, source_wh, output_xy, output_wh, front_wh, vertical_type,
-			   vertical, horizontal_type, horizontal, plan, commands, COMMAND_DWORDS) != 0;
+	// The call also moves the system's line to its place in the source it is given (kernel 2.0.17559.0, 0x800cff94),
+	// and the viewport on screen is still the one before: the logo's 1280x720 as a title's 1920x1080 frames are
+	// recorded. A line below the viewport's end is never reached, so XAM and the system's threads get no time until
+	// the first flip places it again; a system thread stopped meanwhile inside a read of the hard drive keeps the
+	// drive's lock, and the title's next write there, the log's line about this very record, waits for good
+	// (docs/HARDWARE.md, "The record moved the system's line"). The line stays with the scaler that is on screen.
+	const uint32_t line = gpu_registers[D1MODE_VLINE_START_END];
+	const bool written = VdInitializeScalerCommandBuffer(source_xy, source_wh, output_xy, output_wh, front_wh,
+							 vertical_type, vertical, horizontal_type, horizontal, plan, commands, COMMAND_DWORDS) != 0;
+	gpu_registers[D1MODE_VLINE_START_END] = line;
+	return written;
 }
 
 // Records a plan's picture of a width by height front buffer, where the record doesn't hold it already. Not from the

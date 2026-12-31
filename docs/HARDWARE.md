@@ -6449,3 +6449,29 @@ half the width and 57% of the height, and at 720p one ending at 37% of the width
   on it showed its five popups in place with the console set to 480p, 720p and 1080p, and at 1080p another copy
   started over the running one three times in a row came up each time. Leaving through the Guide's Xbox Home, and
   interlaced outputs, weren't run with it.
+
+## The record moved the system's line (2026-12-31)
+
+A title that came up after another one, a dashboard started again by its updater, sometimes stayed on its splash for
+good on the retail console: the Guide didn't open, the title's debug port took connections and answered nothing.
+
+- **Read from memory while it was stuck** (a debug monitor's `getmem` only; a file read through it stops too): every
+  processor's mask at PCR + 0x164 was 0xF6DBFC03 in 1,500 of 1,500 samples, so no system slice came; the vblank
+  callback still counted 60 a second. Three of XAM's worker threads (priorities 5 and 6) lay in the ready queues of
+  hardware threads 4 and 5, which idled. One of them had been stopped by an interrupt inside the hard drive's file
+  system, in `NtQueryDirectoryFile` under `XamEnumerate`, with the volume's lock held for reading. The title's render
+  thread waited for that lock in `NtWriteFile`, writing the log's line "display: the kernel's record now ...", and
+  every other log line queued behind it.
+- **`VdInitializeScalerCommandBuffer` places the line too.** It ends in the routine that writes
+  `D1MODE_VLINE_START_END` 6% before the end of the source it is given, and sets the slice's length (kernel
+  2.0.17559.0, 0x800cff94 calling 0x800d0468). `write_record` called it for a title's 1920x1080 frames while the logo's
+  1280x720 viewport was still on screen: the line went to 1014 of 720 lines, out of reach until the first flip wrote
+  the scaler and `place_vline` with it.
+- **The window is one log line long,** which is why it was rare: it takes a system thread stopped inside a hard drive
+  read at that moment, as when a profile signs in while the dashboard reads its library. From then on nothing can end
+  it: the thread needs a slice, the slice needs the line, the line needs the first flip, and the first flip waits
+  for the log.
+
+`write_record` now puts the line back as it was after the call: the line belongs to the scaler on screen, which
+`write_scaler` places.
+
