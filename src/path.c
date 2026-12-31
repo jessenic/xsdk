@@ -479,6 +479,22 @@ int rename(const char *old_path, const char *new_path)
 	char to[XSDK_PATH_BYTES];
 	if (resolve_or_fail(AT_FDCWD, old_path, from) != 0 || resolve_or_fail(AT_FDCWD, new_path, to) != 0)
 		return -1;
+	// The kernel takes a new name in another folder only by its device ("\\Device\\Harddisk0\\Partition1\\..."): one
+	// through game: it refuses with access denied (tests/rename_check.c). game: is the folder the title's XEX was
+	// loaded from, which the loader names by device.
+	static const char game[] = "game:\\";
+	const char *const image = ExLoadedImageName ? ExLoadedImageName : "";
+	const char *const image_name = strrchr(image, '\\');
+	if (strncasecmp(to, game, sizeof(game) - 1) == 0 && image_name && image[0] == '\\') {
+		const size_t folder_bytes = (size_t)(image_name - image) + 1;
+		const size_t rest_bytes = strlen(to + sizeof(game) - 1);
+		if (folder_bytes + rest_bytes + 1 > XSDK_PATH_BYTES) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		memmove(to + folder_bytes, to + sizeof(game) - 1, rest_bytes + 1);
+		memcpy(to, image, folder_bytes);
+	}
 	HANDLE handle;
 	NTSTATUS status = open_resolved(from, DELETE, FILE_OPEN, 0, &handle);
 	if (!NT_SUCCESS(status))

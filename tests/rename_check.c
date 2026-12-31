@@ -71,6 +71,17 @@ static void check_held_file(void)
 	check_ok("close it", close(held));
 	check("gone once closed", stat(FOLDER "/moved.txt", &info) != 0 && errno == ENOENT);
 	(void)unlink(FOLDER "/over.txt");
+	// Into another folder with both names through game:, which the kernel refuses as a new name: rename gives it the
+	// folder's device.
+	check("across.txt written", write_text(FOLDER "/across.txt", "across"));
+	(void)mkdir(FOLDER "/into", 0777);
+	check_ok("rename into another folder, both names through game:",
+		rename(FOLDER "/across.txt", FOLDER "/into/across.txt"));
+	check("it's in the other folder",
+		stat(FOLDER "/into/across.txt", &info) == 0 && stat(FOLDER "/across.txt", &info) != 0);
+	(void)unlink(FOLDER "/into/across.txt");
+	(void)unlink(FOLDER "/across.txt");
+	(void)rmdir(FOLDER "/into");
 }
 
 // The running XEX by its device path, and its folder with the closing backslash.

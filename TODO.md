@@ -46,6 +46,9 @@ work begins.
   refused by `NtSetInformationFile` with access denied on the retail console, the open having succeeded, where its own
   call by device paths with the replace flag 0 and the source shared went through. Which of the three decides it
   isn't known; tests/rename_check.c logs every combination's status at its end.
+  On the retail console the new name's form decides it: by device it goes through, through `game:` it doesn't. `rename`
+  now gives a `game:` new name the folder's device, from the loader's name of the XEX (src/path.c), with a check for
+  it in tests/rename_check.c: built, not run on the console yet.
 - **`statvfs("/")`.** A rooted path with no drive resolves to the kernel's bare `\`, which doesn't open
   (0xC0000024), so a caller asking for the free space of the root, as .NET's `DriveInfo` does, gets nothing. What `/`
   should stand for there, the title's folder's volume perhaps, isn't decided.
