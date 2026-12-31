@@ -155,8 +155,16 @@ static void plan_own_size(void)
 // the scaler can do and the console froze (docs/HARDWARE.md, "A display that comes on after the title").
 static void before_display_goes(void)
 {
-	if (!present.open || !present.described || !xsdk_display_unscale_changed(present.width, present.height))
+	if (!present.open || !present.described)
 		return;
+	if (!xsdk_display_unscale_changed(present.width, present.height)) {
+		// The system's scaler, line and record back, as a title that ends itself leaves them: the system shows its own
+		// 1280x720 surface next, and with the title's 1920x1080 viewport left in place its logo for the next title
+		// filled the top left two thirds of the screen.
+		VdSetGraphicsInterruptCallback(0, 0);
+		xsdk_display_close();
+		return;
+	}
 	const uint32_t pixels = present.width * present.height;
 	for (uint32_t i = 0; i < present.buffer_count; i++)
 		for (uint32_t p = 0; p < pixels; p++)

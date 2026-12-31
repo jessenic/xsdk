@@ -6475,3 +6475,34 @@ good on the retail console: the Guide didn't open, the title's debug port took c
 `write_record` now puts the line back as it was after the call: the line belongs to the scaler on screen, which
 `write_scaler` places.
 
+
+## A title ended from outside left its viewport to the system (2026-12-31)
+
+On the retail console the system's logo for the next title, 1280x720 on a 1080p output, showed in the top left two
+thirds of the screen after an xsdk title with 1920x1080 frames had started another title itself
+(`XamLoaderLaunchTitleEx` called by the app, the display still open). A test that logs the display registers from its
+first instruction (`tests/splash_check.c` with a sampler thread, started from such a title) began with:
+
+| Register | Found | After a title that closed its display |
+|---|---|---|
+| D1GRPH X end, Y end (0x6134, 0x6138) | 1280, 720 | 1280, 720 |
+| Viewport size (0x6584) | 1920x1080 | 1280x720 |
+| Scaler enable (0x6590) | 1 | 1 |
+| Line (0x6538) | 1016 | 676 |
+
+- **The system sets only its surface and turns the scaler on.** It doesn't set the viewport or the line again when it
+  takes the display from a title: those stayed the title's, for 1920x1080 frames shown unscaled.
+- **A title that ends itself was right already:** `_exit` closes the display (`xsdk_display_close`), which puts the
+  system's scaler, line and record back. A title ended from outside only ran `before_display_goes` (src/present.c),
+  which did nothing unless the output had changed.
+- **Every xsdk title handed the state on.** `xsdk_display_open` saved what it found as the system's, and close put
+  exactly that back, the wrong viewport included.
+- **Not on the devkit as tested:** started over XBDM the display is the launcher's 640x480 with a 640x480 viewport.
+
+Fixes, both checked on the retail console by the registers the next title finds (the picture itself wasn't looked at
+on the TV):
+- `before_display_goes` now takes the vblank callback out and closes the display, as a title's own end does. With
+  it, the title started next found 1280x720 and line 676; without it, 1920x1080 and line 1016.
+- `save_scaler` (src/display.c) doesn't take a viewport larger than the surface it shows as the system's: it saves
+  the surface's size, and the line at the same part of it. A title built before this fix still leaves the wrong
+  state; the next title with the fix puts it right at its own close.

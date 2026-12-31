@@ -467,6 +467,21 @@ static void save_scaler(void)
 	old_vline = gpu_registers[D1MODE_VLINE_START_END];
 	old_data_format = gpu_registers[D1MODE_DATA_FORMAT];
 	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
+	// A viewport larger than the surface it shows, as a title before left it: the surface's size is what the system
+	// scales, and the line keeps its place in it.
+	const uint32_t across = gpu_registers[D1GRPH_X_END];
+	const uint32_t down = gpu_registers[D1GRPH_Y_END];
+	const uint32_t viewport = old_scaler[VIEWPORT_SIZE];
+	if (old_scaler[SCALER_ENABLE] && across && down && old_vline_height &&
+		(viewport >> 16 > across || (viewport & 0xFFFF) > down)) {
+		const uint32_t placed = (uint32_t)((uint64_t)(old_vline & 0xFFFF) * down / old_vline_height) & ~1u;
+		xsdk_log_write("display: the viewport was %ux%u over a %ux%u surface; the surface's size is the system's",
+			(unsigned)(viewport >> 16), (unsigned)(viewport & 0xFFFF), (unsigned)across, (unsigned)down);
+		old_scaler[VIEWPORT_SIZE] = across << 16 | down;
+		if (placed)
+			old_vline = (placed + 1) << 16 | placed;
+		old_vline_height = down;
+	}
 }
 
 // The output the kernel's scaler fills, size times its scale's inverse: the kernel's window inside the CRTC's active
